@@ -1,0 +1,14 @@
+{
+  "Author": "Ulasp",
+  "Name": "UMO - Ulasp's Mod Organizer",
+  "InternalName": "UlaspModOrganizer",
+  "Punchline": "Sort your Penumbra mods into folders, and go back whenever you want.",
+  "Description": "Looks at what each mod changes and suggests a folder for it, using your own folders and rules. Nothing moves until you apply it. Save the order of your mods as templates and switch between them. Only the folders in Penumbra's mod list change: your mod files and settings are never touched.",
+  "ApplicableVersion": "any",
+  "RepoUrl": "https://github.com/voidseam/UlaspModOrganizer",
+  "Tags": [ "penumbra", "mods", "folders", "sort", "organize" ],
+  "DalamudApiLevel": 15,
+  "LoadRequiredState": 0,
+  "LoadSync": false,
+  "CanUnloadAsync": true
+}

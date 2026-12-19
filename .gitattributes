@@ -1,0 +1,3 @@
+* text=auto
+# Los textos de varias líneas del código llevan estos saltos: con CRLF las reglas por defecto serían distintas.
+*.cs text eol=lf

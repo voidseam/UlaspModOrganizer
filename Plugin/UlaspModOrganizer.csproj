@@ -1,0 +1,19 @@
+<Project Sdk="Dalamud.NET.Sdk/15.0.0">
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <Version>0.1.0.0</Version>
+    <AssemblyName>UlaspModOrganizer</AssemblyName>
+    <RootNamespace>UlaspModOrganizer</RootNamespace>
+    <Description>Sort your Penumbra mods into folders and save the order as templates.</Description>
+    <PackageLicenseExpression>GPL-3.0-or-later</PackageLicenseExpression>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="UlaspModOrganizer.Tests" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- La API oficial que publica Penumbra para otros plugins. -->
+    <PackageReference Include="Penumbra.Api" Version="5.19.2" />
+  </ItemGroup>
+</Project>

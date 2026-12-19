@@ -1,0 +1,6 @@
+<Solution>
+  <Project Path="Plugin/UlaspModOrganizer.csproj">
+    <Platform Project="x64" />
+  </Project>
+  <Project Path="Plugin.Tests/UlaspModOrganizer.Tests.csproj" />
+</Solution>
