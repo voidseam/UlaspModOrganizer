@@ -58,12 +58,12 @@ public static class Sorter
             var folder = folders.Resolve(rule.Folder);
             var target = folder;
             List<string> choices = [];
-            var byName = rule.Kind == ModKind.Any;
+            var byName = rule.Kind == ModKind.Any || rule.AddsByWord(mod.Name, author);
             var sure = byName || traits.Sure || (rule.AdultOnly && traits.Kinds.All(AnimationKinds.Contains));
             var reason = byName ? $"Name or author contains \"{string.Join("\" or \"", rule.Words)}\"."
                 : traits.Sure ? Describe(traits) : $"Changes several things: {Describe(traits)}.";
 
-            if (traits.Detail is { } detail && rule.Kind == detail.Kind) (sure, reason) = (detail.Sure, detail.Reason);
+            if (!byName && traits.Detail is { } detail && rule.Kind == detail.Kind) (sure, reason) = (detail.Sure, detail.Reason);
 
             // Un pack no se puede repartir: va entero a su carpeta, sin mirar autor, postura ni emote.
             var animations = Math.Max(traits.Animations, traits.Emotes.Count);

@@ -12,6 +12,7 @@ public sealed partial class MainWindow
     private sealed record Question(string Title, string Button, Action Yes, (Vector4 Color, string Text)[] Lines)
     {
         public Action? Details { get; init; }
+        public (string Button, Action Yes)? Other { get; init; } // otra forma de decir que sí
         public bool OfferSave { get; init; }
         public float Width { get; init; } = 460;
     }
@@ -52,6 +53,15 @@ public sealed partial class MainWindow
             asked.Yes();
         }
         ImGui.SameLine();
+        if (asked.Other is { } other)
+        {
+            if (ImGui.Button(other.Button))
+            {
+                ImGui.CloseCurrentPopup();
+                other.Yes();
+            }
+            ImGui.SameLine();
+        }
         if (ImGui.Button("Cancel")) ImGui.CloseCurrentPopup();
     }
 }

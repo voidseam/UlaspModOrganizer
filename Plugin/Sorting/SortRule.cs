@@ -17,7 +17,12 @@ public sealed class SortRule
     public bool FolderPerEmote { get; set; }
     public bool FolderPerAuthor { get; set; }
     public bool AdultOnly { get; set; } // regla NSFW: solo los mods que parecen +18 (ver AdultFinder)
-    public bool OnlyWords { get; set; } // solo en reglas NSFW: las palabras limitan la regla en vez de sumarle mods
+    public bool OnlyWords { get; set; } // las palabras limitan la regla en vez de sumarle mods
+
+    // Las palabras suman: en una regla normal, mods de cualquier tipo; en una NSFW, mods que no se habían detectado.
+    // Una regla sin tipo concreto no tiene a qué sumar, así que ahí siempre limitan.
+    [Newtonsoft.Json.JsonIgnore]
+    public bool WordsAdd => !OnlyWords && (AdultOnly || Kind is not (ModKind.Any or ModKind.Other));
     public bool FolderPerPose { get; set; } // solo en reglas NSFW
     public string Poses { get; set; } = ""; // ver FolderWords
 
@@ -45,8 +50,12 @@ public sealed class SortRule
     // Si es una regla NSFW, falta comprobar eso aparte: no depende solo del nombre y el tipo.
     public bool Matches(string modName, string author, ModTraits traits) =>
         IsComplete && !Excludes(modName, author)
-        && (Words.Count == 0 || (AdultOnly && !OnlyWords) || HasWord(modName, author))
-        && (Kind is ModKind.Any or ModKind.Other || Kind == traits.Main || Kind == traits.Detail?.Kind);
+        && (AddsByWord(modName, author)
+            || ((Words.Count == 0 || WordsAdd || HasWord(modName, author))
+                && (Kind is ModKind.Any or ModKind.Other || Kind == traits.Main || Kind == traits.Detail?.Kind)));
+
+    // Entra por la palabra, sea del tipo que sea. En las NSFW la palabra solo dice que el mod es NSFW (ver Sorter).
+    public bool AddsByWord(string modName, string author) => !AdultOnly && WordsAdd && HasWord(modName, author);
 
     public bool HasWord(string modName, string author) => HasAny(Words, modName, author);
     public bool Excludes(string modName, string author) => HasAny(Excluded, modName, author);
@@ -95,6 +104,12 @@ public sealed class SortRule
         new() { Kind = ModKind.Interface, Folder = "Interface" },
         new() { Kind = ModKind.Other, Folder = "Unorganized" },
     ];
+
+    // En la 0.1.0.0, las palabras de una regla normal siempre la limitaban: las reglas guardadas con ella siguen igual.
+    public static void KeepOldMeaning(IEnumerable<SortRule> rules)
+    {
+        foreach (var rule in rules.Where(r => !r.AdultOnly && r.Words.Count > 0)) rule.OnlyWords = true;
+    }
 
     // Las reglas de fábrica de los tipos que no tienen ninguna.
     public static List<SortRule> Missing(IReadOnlyList<SortRule> rules) => Defaults().Where(d => rules.All(r => r.AdultOnly || r.Kind != d.Kind)).ToList();

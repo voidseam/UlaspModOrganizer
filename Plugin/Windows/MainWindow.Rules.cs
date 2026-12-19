@@ -178,7 +178,7 @@ public sealed partial class MainWindow
             if (ImGui.Checkbox("##adult", ref adult))
             {
                 rule.AdultOnly = adult;
-                if (!adult) rule.FolderPerPose = rule.OnlyWords = false;
+                if (!adult) rule.FolderPerPose = false;
                 RulesChanged = true;
             }
         if (ImGui.IsItemHovered())
@@ -397,7 +397,7 @@ public sealed partial class MainWindow
     {
         if (rule.Words.Count + rule.Excluded.Count == 0) return "Anything";
         var parts = new List<string>();
-        if (rule.Words.Count > 0) parts.Add((rule is { AdultOnly: true, OnlyWords: false } ? "Also: " : "") + string.Join(", ", rule.Words));
+        if (rule.Words.Count > 0) parts.Add((rule.WordsAdd ? "Also: " : "") + string.Join(", ", rule.Words));
         if (rule.Excluded.Count > 0) parts.Add($"Not: {string.Join(", ", rule.Excluded)}");
         return string.Join(" | ", parts);
     }
@@ -432,9 +432,15 @@ public sealed partial class MainWindow
             }
         }
 
-        if (rule.AdultOnly)
+        if (rule.AdultOnly || rule.Kind is not (ModKind.Any or ModKind.Other))
         {
-            Colored(Theme.TextSoft, rule.OnlyWords ? "Include: only takes NSFW mods that have one of these words." : "Include: these always count as NSFW, along with the detected ones.");
+            Colored(Theme.TextSoft, (rule.AdultOnly, rule.OnlyWords) switch
+            {
+                (true, true) => "Include: only takes NSFW mods that have one of these words.",
+                (true, false) => "Include: these always count as NSFW, along with the detected ones.",
+                (false, true) => $"Include: only takes \"{KindLabel(rule.Kind)}\" mods that have one of these words.",
+                (false, false) => "Include: also takes mods of any type that have one of these words.",
+            });
             var only = rule.OnlyWords;
             if (ImGui.Checkbox("Only mods with the included words", ref only))
             {

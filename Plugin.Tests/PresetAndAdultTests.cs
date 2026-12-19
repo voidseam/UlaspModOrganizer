@@ -494,4 +494,43 @@ public class PresetAndAdultTests
         Assert.DoesNotContain("\r", FolderWords.DefaultBodies);
         Assert.DoesNotContain("\r", FolderWords.DefaultPoses);
     }
+
+    [Theory]
+    [InlineData("Rope dress", ModKind.Clothes, false, "Clothes")]
+    [InlineData("Plain dress", ModKind.Clothes, false, "Clothes")] // no hace falta ninguna palabra
+    [InlineData("Rope bun", ModKind.Hair, false, "Clothes")] // la palabra suma, sea del tipo que sea
+    [InlineData("Plain bun", ModKind.Hair, false, "Hair")]
+    [InlineData("Rope bun z", ModKind.Hair, false, "Hair")] // excluir gana
+    [InlineData("Rope dress", ModKind.Clothes, true, "Clothes")]
+    [InlineData("Plain dress", ModKind.Clothes, true, null)]
+    [InlineData("Rope bun", ModKind.Hair, true, "Hair")]
+    public void Words_add_mods_to_a_normal_rule(string name, ModKind kind, bool only, string? folder)
+    {
+        List<SortRule> rules = [new() { Kind = ModKind.Clothes, Folder = "Clothes", Words = ["rope", "gag"], Excluded = ["z"], OnlyWords = only }, new() { Kind = ModKind.Hair, Folder = "Hair" }];
+        var mod = new ModEntry("d", name, name);
+        var proposal = Assert.Single(Sorter.Propose([mod], new Dictionary<string, ModTraits> { ["d"] = new(kind, true, [kind], []) }, rules, new FolderBook([mod.Path])));
+        Assert.Equal(folder, proposal.Target);
+        Assert.Equal(folder is not null, proposal.Sure);
+    }
+
+    [Fact]
+    public void Words_always_limit_a_rule_without_a_type()
+    {
+        foreach (var kind in new[] { ModKind.Any, ModKind.Other })
+            Assert.False(new SortRule { Kind = kind, Folder = "A", Words = ["rope"] }.Matches("Dress", "", ModTraits.Unknown));
+    }
+
+    [Fact]
+    public void Rules_from_the_first_version_keep_their_meaning()
+    {
+        // Así guardaba y compartía las reglas la 0.1.0.0.
+        var saved = Newtonsoft.Json.JsonConvert.DeserializeObject<List<SortRule>>("""[{"Kind":1,"Folder":"A","Words":["x"]},{"Kind":1,"Folder":"A","Words":["x"],"AdultOnly":true},{"Kind":1,"Folder":"B"}]""")!;
+        SortRule.KeepOldMeaning(saved);
+        Assert.Equal([true, false, false], saved.Select(r => r.OnlyWords));
+
+        var old = RuleCode.Decode(Pack("""{"Name":"A","Rules":[{"Type":"Clothes","Words":["x"],"Folder":"A","OnlyWords":false},{"Type":"Emotes","Adult":true,"Words":["x"],"Folder":"A"}]}"""))!;
+        Assert.Equal([true, false], old.Rules.Select(r => r.OnlyWords));
+        var mine = new RulePreset { Name = "A", Rules = [new() { Kind = ModKind.Clothes, Folder = "A", Words = ["x"] }, new() { Kind = ModKind.Clothes, Folder = "B", Words = ["x"], OnlyWords = true }] };
+        Assert.True(RuleCode.Decode(RuleCode.Encode(mine))!.HasSameRules(mine.Rules));
+    }
 }

@@ -53,12 +53,13 @@ public static class RuleCode
     private sealed record SharedRule(string? Type, List<string?>? Words, string? Folder, bool PerEmote, bool Adult,
         bool PerAuthor = false, bool PerPose = false, string? Poses = null,
         bool PerBody = false, string? Bodies = null, bool Singles = false, string? SinglesFolder = null,
-        bool Packs = false, string? PacksFolder = null, int PackSize = 0, bool PerJob = false, int PackEmotes = SortRule.DefaultPackEmotes, bool OnlyWords = false, List<string?>? Excluded = null);
+        bool Packs = false, string? PacksFolder = null, int PackSize = 0, bool PerJob = false, int PackEmotes = SortRule.DefaultPackEmotes, bool OnlyWords = false, List<string?>? Excluded = null,
+        bool? WordsLimit = null); // null: código de la 0.1.0.0, donde las palabras de una regla normal siempre limitaban
 
     public static string Encode(RulePreset preset)
     {
         var shared = new Shared(preset.Name, preset.Rules.Select(r => (SharedRule?)new SharedRule(r.Kind.ToString(), [.. r.Words], r.Folder, r.FolderPerEmote, r.AdultOnly,
-            r.FolderPerAuthor, r.FolderPerPose, r.Poses, r.FolderPerBody, r.Bodies, r.SinglesApart, r.SinglesFolder, r.PacksApart, r.PacksFolder, r.PackSize, r.FolderPerJob, r.PackEmotes, r.OnlyWords, [.. r.Excluded])).ToList());
+            r.FolderPerAuthor, r.FolderPerPose, r.Poses, r.FolderPerBody, r.Bodies, r.SinglesApart, r.SinglesFolder, r.PacksApart, r.PacksFolder, r.PackSize, r.FolderPerJob, r.PackEmotes, r.OnlyWords, [.. r.Excluded], r.OnlyWords)).ToList());
         using var packed = new MemoryStream();
         using (var zip = new GZipStream(packed, CompressionLevel.SmallestSize)) zip.Write(JsonSerializer.SerializeToUtf8Bytes(shared));
         return Prefix + Convert.ToBase64String(packed.ToArray());
@@ -86,7 +87,7 @@ public static class RuleCode
                 preset.Rules.Add(new SortRule
                 {
                     Kind = kind, Words = CleanWords(rule.Words), Excluded = CleanWords(rule.Excluded), Folder = ModPath.CleanFolder(Clean(rule.Folder, MaxFolder)),
-                    FolderPerEmote = rule.PerEmote && kind == ModKind.Emotes, AdultOnly = rule.Adult, OnlyWords = rule.OnlyWords && rule.Adult,
+                    FolderPerEmote = rule.PerEmote && kind == ModKind.Emotes, AdultOnly = rule.Adult, OnlyWords = rule.WordsLimit ?? (rule.Adult ? rule.OnlyWords : rule.Words is { Count: > 0 }),
                     FolderPerAuthor = rule.PerAuthor, FolderPerPose = rule.PerPose && rule.Adult,
                     Poses = Clean(rule.Poses, FolderWords.MaxLength, lines: true),
                     FolderPerBody = rule.PerBody && kind == ModKind.Clothes, Bodies = Clean(rule.Bodies, FolderWords.MaxLength, lines: true),

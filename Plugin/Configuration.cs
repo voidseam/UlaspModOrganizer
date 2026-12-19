@@ -8,7 +8,14 @@ namespace UlaspModOrganizer;
 [Serializable]
 public sealed class Configuration : IPluginConfiguration
 {
-    public int Version { get; set; } = 1;
+    public const int CurrentVersion = 2;
+    public int Version { get; set; } = CurrentVersion;
+
+    public void Migrate()
+    {
+        if (Version < 2) SortRule.KeepOldMeaning((Rules ?? []).Concat(RulePresets.SelectMany(p => p.Rules)));
+        Version = CurrentVersion;
+    }
 
     // Tema de colores de las ventanas (nombre de ThemePresets).
     public string ThemeName { get; set; } = Windows.ThemePresets.Default.Name;

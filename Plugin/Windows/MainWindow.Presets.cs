@@ -178,22 +178,31 @@ public sealed partial class MainWindow
             return;
         }
         preset.Name = ActivePreset.FreeName(preset.Name, config.RulePresets);
-        Ask(new Question("Add this preset?", "Add preset", () => Try("add the preset", () =>
+        // Con las reglas NSFW apagadas, es el jugador quien decide si las enciende.
+        var nsfw = !config.NsfwRules && preset.Rules.Any(r => r.AdultOnly);
+        void Add(bool enable) => Try("add the preset", () =>
         {
             config.RulePresets.Add(preset);
+            if (enable) config.NsfwRules = true;
             save();
-            Say($"Preset \"{preset.Name}\" added. Choose it in the list to use it.");
-        }),
+            if (enable) RulesWereChanged();
+            Say($"Preset \"{preset.Name}\" added{(enable ? " and NSFW rules enabled" : "")}. Choose it in the list to use it.");
+        });
+
+        (Vector4, string)[] warning = nsfw
+            ? [(Theme.Warn, "This preset includes NSFW rules, and you have them turned off. Do you want to enable NSFW rules? If not, the rest of the preset still works. You can change this in Settings at any time.")]
+            : [];
+        Ask(new Question("Add this preset?", nsfw ? "Add and enable NSFW" : "Add preset", () => Add(nsfw),
         [
             (Theme.Lilac, preset.Name),
             (Theme.Text, "It is added to your list. The rules you are using now don't change."),
-            .. NsfwNotice(preset),
-        ]) { Details = () => DrawRuleSummary(preset) });
+            .. warning,
+        ])
+        {
+            Details = () => DrawRuleSummary(preset),
+            Other = nsfw ? ("Add, keep NSFW off", () => Add(false)) : null,
+        });
     }
-
-    private (Vector4, string)[] NsfwNotice(RulePreset preset) => !config.NsfwRules && preset.Rules.Any(r => r.AdultOnly)
-        ? [(Theme.Warn, "It has NSFW rules. They do nothing until you turn them on in Settings.")]
-        : [];
 
     // Qué trae un preset, para verlo antes de aceptarlo.
     private static void DrawRuleSummary(RulePreset preset)
@@ -205,7 +214,7 @@ public sealed partial class MainWindow
         {
             var what = rule.Kind == ModKind.Any ? "Any type" : Sorter.Label(rule.Kind);
             if (rule.AdultOnly) what += ", NSFW";
-            if (rule.Words.Count > 0) what += $"{(rule is { AdultOnly: true, OnlyWords: false } ? ", plus" : ", with")} {string.Join(" or ", rule.Words)}";
+            if (rule.Words.Count > 0) what += $"{(rule.WordsAdd ? ", plus" : ", with")} {string.Join(" or ", rule.Words)}";
             if (rule.Excluded.Count > 0) what += $", without {string.Join(" or ", rule.Excluded)}";
             ImGui.TextUnformatted($"{what}: {rule.Folder}");
         }
