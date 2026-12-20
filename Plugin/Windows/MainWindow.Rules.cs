@@ -23,6 +23,7 @@ public sealed partial class MainWindow
     {
         draft = config.Rules!.Select(r => r.Clone()).ToList();
         words = new(config.Words, StringComparer.OrdinalIgnoreCase);
+        tagWords = new(config.Tags, StringComparer.OrdinalIgnoreCase);
         RulesChanged = false;
     }
 
@@ -40,7 +41,8 @@ public sealed partial class MainWindow
         if (draft.Any(r => !r.IsComplete)) Wrapped(Theme.Warn, "Rules marked with ! are ignored.");
 
         var footer = ImGui.GetFrameHeightWithSpacing() + ImGui.GetStyle().ItemSpacing.Y;
-        DrawRuleTable(new Vector2(0, -footer));
+        if (draft.Count == 0) DrawNoRules(new Vector2(0, -footer));
+        else DrawRuleTable(new Vector2(0, -footer));
 
         DrawAddRule();
         if (!RulesChanged) return;
@@ -56,7 +58,18 @@ public sealed partial class MainWindow
         ImGui.SameLine();
         if (Theme.PrimaryButton("Save changes")) SaveRules();
         if (ImGui.IsItemHovered())
-            ImGui.SetTooltip(OwnPreset is { } own ? $"Saves the rules in \"{own.Name}\" and starts using them." : "The default preset can't be changed, so this saves your rules as a new one.");
+            ImGui.SetTooltip(OwnPreset is { } own ? $"Saves the rules in \"{own.Name}\" and starts using them." : $"\"{config.ActivePreset}\" comes with the plugin and can't be changed, so this saves your rules as a new preset.");
+    }
+
+    private void DrawNoRules(Vector2 size)
+    {
+        using var empty = ImRaii.Child("##noRules", size, true);
+        if (!empty) return;
+        Wrapped(Theme.Text, "There are no rules here yet.");
+        Wrapped(Theme.TextSoft, "Add your own with \"+ Add rule\", or look at the sample preset: you can change it and save it as yours.");
+        if (ImGui.Button("Use the sample preset")) AskSwitch(ActivePreset.Sample);
+        ImGui.Spacing();
+        Wrapped(Theme.TextSoft, "You can also sort without rules: press Scan in the Sort tab and choose the folder of each mod yourself.");
     }
 
     private void DrawAddRule()
@@ -92,19 +105,32 @@ public sealed partial class MainWindow
         using var padding = ImRaii.PushStyle(ImGuiStyleVar.CellPadding, Theme.TableCellPadding);
         // La columna NSFW solo aparece si está activado, o si ya hay reglas de ese tipo.
         var nsfw = config.NsfwRules || draft.Any(r => r.AdultOnly);
-        using var table = ImRaii.Table("##rules", nsfw ? 7 : 6, Theme.TableFlags, size);
-        if (!table) return;
         var frame = ImGui.GetFrameHeight();
         var gap = ImGui.GetStyle().ItemSpacing.X;
-        ImGui.TableSetupColumn("Order", ImGuiTableColumnFlags.WidthFixed, 3 * frame + 2 * gap);
-        ImGui.TableSetupColumn("Type of mod", ImGuiTableColumnFlags.WidthStretch, 3);
-        ImGui.TableSetupColumn("Name, author or tag", ImGuiTableColumnFlags.WidthStretch, 3);
-        if (nsfw) ImGui.TableSetupColumn("NSFW", ImGuiTableColumnFlags.WidthFixed, Math.Max(frame, ImGui.CalcTextSize("NSFW").X));
-        ImGui.TableSetupColumn("Folder", ImGuiTableColumnFlags.WidthStretch, 4);
-        ImGui.TableSetupColumn("Subfolders", ImGuiTableColumnFlags.WidthStretch, 2);
-        ImGui.TableSetupColumn("##remove", ImGuiTableColumnFlags.WidthFixed, IconWidth);
+        var order = 3 * frame + 2 * gap;
+        var adult = Math.Max(frame, ImGui.CalcTextSize("NSFW").X);
         string[] kind = nsfw ? ["NSFW"] : [];
-        Theme.TableHeaders(["Order", "Type of mod", "Name, author or tag", .. kind, "Folder", "Subfolders", "##remove"]);
+        string[] titles = ["Order", "Type of mod", "Name or author", "Tags", .. kind, "Folder", "Subfolders", "##remove"];
+
+        // El ancho con el que se leen todos los títulos. Si la ventana es más angosta, la tabla se desplaza hacia los lados.
+        (string Title, float Share)[] elastic = [("Type of mod", 3), ("Name or author", 3), ("Tags", 2.5f), ("Folder", 3.5f), ("Subfolders", 2.5f)];
+        float Share(string title) => elastic.First(c => c.Title == title).Share;
+        var needed = elastic.Max(c => ImGui.CalcTextSize(c.Title).X / c.Share) * elastic.Sum(c => c.Share) + order + (nsfw ? adult : 0) + IconWidth
+            + 2 * titles.Length * Theme.TableCellPadding.X + ImGui.GetStyle().ScrollbarSize + 2 * gap;
+        var narrow = ImGui.GetContentRegionAvail().X < needed;
+        using var table = narrow
+            ? ImRaii.Table("##rulesNarrow", titles.Length, Theme.TableFlags | ImGuiTableFlags.ScrollX, size, needed)
+            : ImRaii.Table("##rules", titles.Length, Theme.TableFlags, size);
+        if (!table) return;
+        ImGui.TableSetupColumn("Order", ImGuiTableColumnFlags.WidthFixed, order);
+        ImGui.TableSetupColumn("Type of mod", ImGuiTableColumnFlags.WidthStretch, Share("Type of mod"));
+        ImGui.TableSetupColumn("Name or author", ImGuiTableColumnFlags.WidthStretch, Share("Name or author"));
+        ImGui.TableSetupColumn("Tags", ImGuiTableColumnFlags.WidthStretch, Share("Tags"));
+        if (nsfw) ImGui.TableSetupColumn("NSFW", ImGuiTableColumnFlags.WidthFixed, adult);
+        ImGui.TableSetupColumn("Folder", ImGuiTableColumnFlags.WidthStretch, Share("Folder"));
+        ImGui.TableSetupColumn("Subfolders", ImGuiTableColumnFlags.WidthStretch, Share("Subfolders"));
+        ImGui.TableSetupColumn("##remove", ImGuiTableColumnFlags.WidthFixed, IconWidth);
+        Theme.TableHeaders(titles);
 
         // Los cambios de orden se hacen al final: mover filas mientras se dibujan confundiría a ImGui.
         (int From, int To)? move = null;
@@ -133,7 +159,11 @@ public sealed partial class MainWindow
 
             ImGui.TableNextColumn();
             ImGui.SetNextItemWidth(-1);
-            DrawWords(rule);
+            DrawWords(rule, false);
+
+            ImGui.TableNextColumn();
+            ImGui.SetNextItemWidth(-1);
+            DrawWords(rule, true);
 
             if (nsfw)
             {
@@ -182,7 +212,7 @@ public sealed partial class MainWindow
                 RulesChanged = true;
             }
         if (ImGui.IsItemHovered())
-            ImGui.SetTooltip("Only for mods that look NSFW: by their name, author, tags, files or description,\nor because you already have mods by the same author in this rule's folder.\nAdd words to the rule to include more mods, or to leave some out.\nPut it above the normal rule for the same type.");
+            ImGui.SetTooltip("Only for mods that look NSFW: by their name, author, tags, files or description,\nor because you already have mods by the same author in this rule's folder.\nAdd words or tags to the rule to include more mods, or to leave some out.\nPut it above the normal rule for the same type.");
     }
 
     // Una lista desplegable con casillas: en qué subcarpetas se reparten los mods de la regla.
@@ -388,25 +418,31 @@ public sealed partial class MainWindow
         return changed || reset;
     }
 
-    private SortedSet<string> words = new(StringComparer.OrdinalIgnoreCase); // las que se pueden elegir aunque ninguna regla las use
+    // Las que se pueden elegir aunque ninguna regla las use. Las palabras y las etiquetas van en listas aparte.
+    private SortedSet<string> words = new(StringComparer.OrdinalIgnoreCase);
+    private SortedSet<string> tagWords = new(StringComparer.OrdinalIgnoreCase);
     private string newWord = "";
 
-    private SortedSet<string> KnownWords() => new(words.Concat(draft.SelectMany(r => r.Words.Concat(r.Excluded))), StringComparer.OrdinalIgnoreCase);
+    private static (List<string> In, List<string> Out) WordsOf(SortRule rule, bool tags) => tags ? (rule.Tags, rule.ExcludedTags) : (rule.Words, rule.Excluded);
 
-    private static string WordsLabel(SortRule rule)
+    private SortedSet<string> KnownWords(bool tags) =>
+        new((tags ? tagWords : words).Concat(draft.SelectMany(r => WordsOf(r, tags).In.Concat(WordsOf(r, tags).Out))), StringComparer.OrdinalIgnoreCase);
+
+    private static string WordsLabel(SortRule rule, bool tags)
     {
-        if (rule.Words.Count + rule.Excluded.Count == 0) return "Anything";
+        var (included, excluded) = WordsOf(rule, tags);
+        if (included.Count + excluded.Count == 0) return "Anything";
         var parts = new List<string>();
-        if (rule.Words.Count > 0) parts.Add((rule.WordsAdd ? "Also: " : "") + string.Join(", ", rule.Words));
-        if (rule.Excluded.Count > 0) parts.Add($"Not: {string.Join(", ", rule.Excluded)}");
+        if (included.Count > 0) parts.Add(((tags ? rule.TagsAdd : rule.WordsAdd) ? "Also: " : "") + string.Join(", ", included));
+        if (excluded.Count > 0) parts.Add($"Not: {string.Join(", ", excluded)}");
         return string.Join(" | ", parts);
     }
 
-    // Lista desplegable: crear palabras y marcar las que esta regla busca o excluye. Las palabras se comparten entre todas las reglas.
-    private void DrawWords(SortRule rule)
+    // Lista desplegable: crear palabras (o etiquetas) y marcar las que esta regla busca o excluye. Se comparten entre todas las reglas.
+    private void DrawWords(SortRule rule, bool tags)
     {
-        var preview = WordsLabel(rule);
-        using var combo = ImRaii.Combo("##words", preview, ImGuiComboFlags.HeightLargest);
+        var preview = WordsLabel(rule, tags);
+        using var combo = ImRaii.Combo(tags ? "##tags" : "##words", preview, ImGuiComboFlags.HeightLargest);
         if (!combo)
         {
             if (ImGui.IsItemHovered() && preview != "Anything") ImGui.SetTooltip(preview);
@@ -417,7 +453,7 @@ public sealed partial class MainWindow
         var gap = ImGui.GetStyle().ItemSpacing.X;
         var width = 440 * ImGuiHelpers.GlobalScale;
         ImGui.SetNextItemWidth(width - ButtonWidth("Include") - ButtonWidth("Exclude") - 2 * gap);
-        var enter = Theme.Input("##newWord", "New word...", ref newWord, 100, ImGuiInputTextFlags.EnterReturnsTrue);
+        var enter = Theme.Input("##newWord", tags ? "New tag..." : "New word...", ref newWord, 100, ImGuiInputTextFlags.EnterReturnsTrue);
         var add = newWord.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Where(w => w.Any(char.IsLetterOrDigit)).ToList();
         using (ImRaii.Disabled(add.Count == 0))
         {
@@ -427,65 +463,69 @@ public sealed partial class MainWindow
             var exclude = ImGui.Button("Exclude");
             if ((include || exclude) && add.Count > 0)
             {
-                foreach (var word in add) SetWord(rule, word, !exclude, exclude);
+                foreach (var word in add) SetWord(rule, tags, word, !exclude, exclude);
                 newWord = "";
             }
         }
 
-        Colored(Theme.TextSoft, "Looks in the mod's name, author and tags (yours and the author's).");
-        if (rule.AdultOnly || rule.Kind is not (ModKind.Any or ModKind.Other))
+        var these = tags ? "tags" : "words";
+        Colored(Theme.TextSoft, tags ? "Looks in the mod's tags: the author's, and the ones you add in Penumbra." : "Looks in the mod's name and author.");
+        if (rule.CanAdd)
         {
-            Colored(Theme.TextSoft, (rule.AdultOnly, rule.OnlyWords) switch
+            var only = tags ? rule.OnlyTags : rule.OnlyWords;
+            Colored(Theme.TextSoft, (rule.AdultOnly, only) switch
             {
-                (true, true) => "Include: only takes NSFW mods that have one of these words.",
+                (true, true) => $"Include: only takes NSFW mods that have one of these {these}.",
                 (true, false) => "Include: these always count as NSFW, along with the detected ones.",
-                (false, true) => $"Include: only takes \"{KindLabel(rule.Kind)}\" mods that have one of these words.",
-                (false, false) => "Include: also takes mods of any type that have one of these words.",
+                (false, true) => $"Include: only takes \"{KindLabel(rule.Kind)}\" mods that have one of these {these}.",
+                (false, false) => $"Include: also takes mods of any type that have one of these {these}.",
             });
-            var only = rule.OnlyWords;
-            if (ImGui.Checkbox("Only mods with the included words", ref only))
+            if (ImGui.Checkbox($"Only mods with the included {these}", ref only))
             {
-                rule.OnlyWords = only;
+                if (tags) rule.OnlyTags = only;
+                else rule.OnlyWords = only;
                 RulesChanged = true;
             }
         }
-        else Colored(Theme.TextSoft, "Include: the mod needs at least one of these words.");
+        else Colored(Theme.TextSoft, $"Include: the mod needs at least one of these {these}.");
         Colored(Theme.TextSoft, "Exclude: this rule skips the mod, and the next rules decide.");
 
-        var known = KnownWords();
-        if (known.Count > 0) DrawWordTable(rule, known, width);
+        var known = KnownWords(tags);
+        if (known.Count > 0) DrawWordTable(rule, tags, known, width);
     }
 
-    private void DrawWordTable(SortRule rule, SortedSet<string> known, float width)
+    private void DrawWordTable(SortRule rule, bool tags, SortedSet<string> known, float width)
     {
         using var padding = ImRaii.PushStyle(ImGuiStyleVar.CellPadding, Theme.TableCellPadding);
         var rowHeight = ImGui.GetFrameHeight() + 2 * Theme.TableCellPadding.Y;
         using var table = ImRaii.Table("##list", 4, Theme.TableFlags, new Vector2(width, (Math.Min(known.Count, 8) + 1) * rowHeight));
         if (!table) return;
-        ImGui.TableSetupColumn("Word", ImGuiTableColumnFlags.WidthStretch);
+        var title = tags ? "Tag" : "Word";
+        var (included, excluded) = WordsOf(rule, tags);
+        ImGui.TableSetupColumn(title, ImGuiTableColumnFlags.WidthStretch);
         ImGui.TableSetupColumn("Include", ImGuiTableColumnFlags.WidthFixed, ImGui.CalcTextSize("Include").X);
         ImGui.TableSetupColumn("Exclude", ImGuiTableColumnFlags.WidthFixed, ImGui.CalcTextSize("Exclude").X);
         ImGui.TableSetupColumn("##remove", ImGuiTableColumnFlags.WidthFixed, IconWidth);
-        Theme.TableHeaders("Word", "Include", "Exclude", "##remove");
+        Theme.TableHeaders(title, "Include", "Exclude", "##remove");
         foreach (var word in known)
         {
             using var id = ImRaii.PushId(word);
-            var include = Has(rule.Words, word);
-            var exclude = Has(rule.Excluded, word);
+            var include = Has(included, word);
+            var exclude = Has(excluded, word);
             ImGui.TableNextRow();
             ImGui.TableNextColumn();
             ImGui.AlignTextToFramePadding();
             ImGui.TextUnformatted(word);
             ImGui.TableNextColumn();
             CenterCheckbox();
-            if (ImGui.Checkbox("##include", ref include)) SetWord(rule, word, include, false);
+            if (ImGui.Checkbox("##include", ref include)) SetWord(rule, tags, word, include, false);
             ImGui.TableNextColumn();
             CenterCheckbox();
-            if (ImGui.Checkbox("##exclude", ref exclude)) SetWord(rule, word, false, exclude);
+            if (ImGui.Checkbox("##exclude", ref exclude)) SetWord(rule, tags, word, false, exclude);
             ImGui.TableNextColumn();
-            if (draft.Any(r => Has(r.Words, word) || Has(r.Excluded, word))) continue; // alguna regla la usa
-            if (!IconButton(FontAwesomeIcon.Trash, "remove", "Remove this word")) continue;
-            words.Remove(word);
+            if (draft.Any(r => Has(WordsOf(r, tags).In, word) || Has(WordsOf(r, tags).Out, word))) continue; // alguna regla la usa
+            if (!IconButton(FontAwesomeIcon.Trash, "remove", tags ? "Remove this tag" : "Remove this word")) continue;
+            (tags ? tagWords : words).Remove(word);
             RulesChanged = true;
         }
     }
@@ -496,13 +536,14 @@ public sealed partial class MainWindow
         ImGui.SetCursorPosX(ImGui.GetCursorPosX() + Math.Max(0, (ImGui.GetContentRegionAvail().X - ImGui.GetFrameHeight()) / 2));
 
     // Una palabra no puede incluir y excluir a la vez.
-    private void SetWord(SortRule rule, string word, bool include, bool exclude)
+    private void SetWord(SortRule rule, bool tags, string word, bool include, bool exclude)
     {
-        words.Add(word); // si se desmarca, sigue en la lista
-        rule.Words.RemoveAll(w => w.Equals(word, StringComparison.OrdinalIgnoreCase));
-        rule.Excluded.RemoveAll(w => w.Equals(word, StringComparison.OrdinalIgnoreCase));
-        if (include) rule.Words.Add(word);
-        if (exclude) rule.Excluded.Add(word);
+        (tags ? tagWords : words).Add(word); // si se desmarca, sigue en la lista
+        var (included, excluded) = WordsOf(rule, tags);
+        included.RemoveAll(w => w.Equals(word, StringComparison.OrdinalIgnoreCase));
+        excluded.RemoveAll(w => w.Equals(word, StringComparison.OrdinalIgnoreCase));
+        if (include) included.Add(word);
+        if (exclude) excluded.Add(word);
         RulesChanged = true;
     }
 

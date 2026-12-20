@@ -1,6 +1,9 @@
 namespace UlaspModOrganizer.Sorting;
 
-// "Si el mod es de este tipo y/o su nombre, autor o etiquetas contienen alguna de estas palabras, va a esta carpeta." Gana la primera que coincide.
+// Dónde se buscan las palabras y las etiquetas de una regla. Tags: las del autor y las que puso el jugador en Penumbra.
+public sealed record ModText(IReadOnlyCollection<string> Names, IReadOnlyCollection<string> Tags);
+
+// "Si el mod es de este tipo y/o su nombre o autor contiene alguna de estas palabras, o tiene una de estas etiquetas, va a esta carpeta." Gana la primera que coincide.
 [Serializable]
 public sealed class SortRule
 {
@@ -8,6 +11,10 @@ public sealed class SortRule
 
     // Los mods con alguna de estas palabras no son para esta regla: siguen con las de abajo.
     public List<string> Excluded { get; set; } = [];
+
+    // Lo mismo, pero en las etiquetas del mod.
+    public List<string> Tags { get; set; } = [];
+    public List<string> ExcludedTags { get; set; } = [];
 
     // Antes era un solo texto: se lee de las configuraciones viejas y ya no se guarda.
     public string NameContains { set => Words.AddRange(value.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)); }
@@ -19,10 +26,18 @@ public sealed class SortRule
     public bool AdultOnly { get; set; } // regla NSFW: solo los mods que parecen +18 (ver AdultFinder)
     public bool OnlyWords { get; set; } // las palabras limitan la regla en vez de sumarle mods
 
-    // Las palabras suman: en una regla normal, mods de cualquier tipo; en una NSFW, mods que no se habían detectado.
+    public bool OnlyTags { get; set; } // lo mismo con las etiquetas
+
+    // Las palabras y etiquetas suman: en una regla normal, mods de cualquier tipo; en una NSFW, mods que no se habían detectado.
     // Una regla sin tipo concreto no tiene a qué sumar, así que ahí siempre limitan.
     [Newtonsoft.Json.JsonIgnore]
-    public bool WordsAdd => !OnlyWords && (AdultOnly || Kind is not (ModKind.Any or ModKind.Other));
+    public bool CanAdd => AdultOnly || Kind is not (ModKind.Any or ModKind.Other);
+
+    [Newtonsoft.Json.JsonIgnore]
+    public bool WordsAdd => CanAdd && !OnlyWords;
+
+    [Newtonsoft.Json.JsonIgnore]
+    public bool TagsAdd => CanAdd && !OnlyTags;
     public bool FolderPerPose { get; set; } // solo en reglas NSFW
     public string Poses { get; set; } = ""; // ver FolderWords
 
@@ -45,34 +60,40 @@ public sealed class SortRule
 
     // Una regla sin condición se lo llevaría todo, y sin carpeta no llevaría a ninguna parte: no cuentan.
     [Newtonsoft.Json.JsonIgnore]
-    public bool IsComplete => ModPath.CleanFolder(Folder).Length > 0 && (Kind != ModKind.Any || AdultOnly || Words.Count > 0);
+    public bool IsComplete => ModPath.CleanFolder(Folder).Length > 0 && (Kind != ModKind.Any || AdultOnly || Words.Count + Tags.Count > 0);
 
-    // texts: dónde se buscan las palabras (nombre, autor y etiquetas del mod).
+    // Si las palabras y las etiquetas limitan, hacen falta las dos cosas.
     // Si es una regla NSFW, falta comprobar eso aparte: no depende solo del nombre y el tipo.
-    public bool Matches(IReadOnlyCollection<string> texts, ModTraits traits) =>
-        IsComplete && !Excludes(texts)
-        && (AddsByWord(texts)
-            || ((Words.Count == 0 || WordsAdd || HasWord(texts))
+    public bool Matches(ModText text, ModTraits traits) =>
+        IsComplete && !Excludes(text)
+        && (AddsByWord(text) || AddsByTag(text)
+            || ((Words.Count == 0 || WordsAdd || HasWord(text)) && (Tags.Count == 0 || TagsAdd || HasTag(text))
                 && (Kind is ModKind.Any or ModKind.Other || Kind == traits.Main || Kind == traits.Detail?.Kind)));
 
-    // Entra por la palabra, sea del tipo que sea. En las NSFW la palabra solo dice que el mod es NSFW (ver Sorter).
-    public bool AddsByWord(IReadOnlyCollection<string> texts) => !AdultOnly && WordsAdd && HasWord(texts);
+    // Entra por la palabra o la etiqueta, sea del tipo que sea. En las NSFW solo dicen que el mod es NSFW (ver MarksAdult).
+    public bool AddsByWord(ModText text) => !AdultOnly && WordsAdd && HasWord(text);
+    public bool AddsByTag(ModText text) => !AdultOnly && TagsAdd && HasTag(text);
+    public bool MarksAdult(ModText text) => AdultOnly && ((WordsAdd && HasWord(text)) || (TagsAdd && HasTag(text)));
 
-    public bool HasWord(IReadOnlyCollection<string> texts) => HasAny(Words, texts);
-    public bool Excludes(IReadOnlyCollection<string> texts) => HasAny(Excluded, texts);
+    public bool HasWord(ModText text) => HasAny(Words, text.Names);
+    public bool HasTag(ModText text) => HasAny(Tags, text.Tags);
+    public bool Excludes(ModText text) => HasAny(Excluded, text.Names) || HasAny(ExcludedTags, text.Tags);
 
     private static bool HasAny(List<string> words, IReadOnlyCollection<string> texts) =>
         words.Any(w => texts.Any(t => FolderWords.Contains(t, w)));
 
-    public bool SameAs(SortRule other) => Words.SequenceEqual(other.Words) && Excluded.SequenceEqual(other.Excluded) && Values.Equals(other.Values);
+    public bool SameAs(SortRule other) => Words.SequenceEqual(other.Words) && Excluded.SequenceEqual(other.Excluded)
+        && Tags.SequenceEqual(other.Tags) && ExcludedTags.SequenceEqual(other.ExcludedTags) && Values.Equals(other.Values);
 
-    private object Values => (Kind, Folder, FolderPerEmote, FolderPerAuthor, (AdultOnly, OnlyWords), (FolderPerPose, Poses), (FolderPerBody, Bodies), (SinglesApart, SinglesFolder), (PacksApart, PacksFolder, PackSize, PackEmotes, FolderPerJob));
+    private object Values => (Kind, Folder, FolderPerEmote, FolderPerAuthor, (AdultOnly, OnlyWords, OnlyTags), (FolderPerPose, Poses), (FolderPerBody, Bodies), (SinglesApart, SinglesFolder), (PacksApart, PacksFolder, PackSize, PackEmotes, FolderPerJob));
 
     public SortRule Clone()
     {
         var copy = (SortRule)MemberwiseClone();
         copy.Words = [.. Words];
         copy.Excluded = [.. Excluded];
+        copy.Tags = [.. Tags];
+        copy.ExcludedTags = [.. ExcludedTags];
         return copy;
     }
 

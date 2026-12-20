@@ -33,6 +33,9 @@ public sealed partial class MainWindow
 
     private static string SourceLabel(string source) => source == AllMods ? "All mods" : FolderLabel(source);
 
+    // Sin reglas no se propone nada: el jugador elige la carpeta de cada mod.
+    private bool NoRules => config.Rules!.Count == 0;
+
     private void DrawSort()
     {
         if (rescan && available)
@@ -42,6 +45,8 @@ public sealed partial class MainWindow
         }
 
         Wrapped(Theme.TextSoft, "Choose what to check and press Scan. Nothing moves until you press Apply.");
+        if (NoRules)
+            Wrapped(Theme.TextSoft, "You have no rules, so you choose the folder of each mod in \"Move to\". To get suggestions, add rules or use the sample preset in the Rules tab.");
         DrawSourceAndScan();
         if (!scanned) return;
 
@@ -52,7 +57,7 @@ public sealed partial class MainWindow
         if (visible.Count > 0) DrawRows(visible, size);
         else
             using (var list = ImRaii.Child("##sortList", size, true))
-                if (list) Colored(Theme.TextSoft, rows.Count == 0 ? "Everything here is already sorted." : "No matches.");
+                if (list) Colored(Theme.TextSoft, rows.Count > 0 ? "No matches." : NoRules ? "There are no mods here." : "Everything here is already sorted.");
 
         if (ImGui.Button("Check all"))
             foreach (var row in visible.Where(r => r.Folder.Length > 0)) row.On = true;
@@ -161,7 +166,7 @@ public sealed partial class MainWindow
         catch (Exception e)
         {
             log.Warning(e, "This Penumbra version is not fully supported: rules only look at names.");
-            if (config.Rules!.Any(r => r.AdultOnly || r.FolderPerAuthor || r.FolderPerBody || r.Words.Count > 0 || r.Excluded.Count > 0))
+            if (config.Rules!.Any(r => r.AdultOnly || r.FolderPerAuthor || r.FolderPerBody || r.Words.Count + r.Excluded.Count + r.Tags.Count + r.ExcludedTags.Count > 0))
                 Say("With this version of Penumbra, rules can only look at the names of your mods, not at their authors, tags or options.", true);
             return [];
         }
@@ -211,7 +216,7 @@ public sealed partial class MainWindow
 
         ImGui.TableNextColumn();
         ImGui.AlignTextToFramePadding();
-        Colored(row.Proposal.Sure ? Theme.Text : Theme.Warn, mod.Name);
+        Colored(row.Proposal.Sure || NoRules ? Theme.Text : Theme.Warn, mod.Name);
         if (ImGui.IsItemHovered()) ImGui.SetTooltip($"{mod.Name}\n{row.Proposal.Reason}");
 
         ImGui.TableNextColumn();

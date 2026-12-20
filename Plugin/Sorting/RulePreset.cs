@@ -14,25 +14,47 @@ public sealed class RulePreset
     public bool HasSameRules(IReadOnlyList<SortRule> other) => Rules.Count == other.Count && Rules.Zip(other).All(p => p.First.SameAs(p.Second));
 }
 
-// El preset que viene con el plugin, que no se guarda ni se cambia, y cuál de todos está en uso.
+// Los presets que vienen con el plugin, que no se guardan ni se cambian, y cuál de todos está en uso.
 public static class ActivePreset
 {
-    public const string Default = "Default";
+    public const string None = "No rules"; // con el que se empieza: el jugador crea las suyas o elige las carpetas a mano
+    public const string Sample = "Sample preset";
+    public static readonly string[] BuiltIn = [None, Sample];
+
+    private const string OldSample = "Default"; // así se llamaba hasta la 0.1.2.0
+
+    // null si no es uno de los que vienen con el plugin.
+    public static List<SortRule>? BuiltInRules(string? name) => name switch
+    {
+        None => [],
+        Sample => SortRule.Defaults(),
+        _ => null,
+    };
 
     // El nombre del preset en uso, para las configuraciones de antes de que las reglas fueran siempre de un preset.
     // Si las reglas no están en ninguno, se guardan en uno nuevo: nunca se pierden.
     public static string Find(string? active, List<SortRule> rules, List<RulePreset> presets)
     {
-        if (active is not null && (active == Default || presets.Any(p => p.Name == active))) return active;
+        // Uno del jugador que ya se llamaba como los de ahora: se queda, con otro nombre.
+        foreach (var clash in presets.Where(p => BuiltIn.Contains(p.Name, StringComparer.OrdinalIgnoreCase)).ToList())
+        {
+            var name = FreeName(clash.Name, presets);
+            if (active == clash.Name) active = name;
+            clash.Name = name;
+        }
+
+        if (active is not null && (BuiltIn.Contains(active) || presets.Any(p => p.Name == active))) return active;
+        if (active == OldSample) return Sample;
+        if (rules.Count == 0) return None;
         if (presets.Find(p => p.HasSameRules(rules)) is { } same) return same.Name;
-        if (new RulePreset { Rules = SortRule.Defaults() }.HasSameRules(rules)) return Default;
-        var name = FreeName("My rules", presets);
-        presets.Add(new RulePreset { Name = name, Rules = rules.Select(r => r.Clone()).ToList() });
-        return name;
+        if (new RulePreset { Rules = SortRule.Defaults() }.HasSameRules(rules)) return Sample;
+        var free = FreeName("My rules", presets);
+        presets.Add(new RulePreset { Name = free, Rules = rules.Select(r => r.Clone()).ToList() });
+        return free;
     }
 
     public static bool NameIsFree(string name, List<RulePreset> presets) =>
-        !name.Equals(Default, StringComparison.OrdinalIgnoreCase) && !presets.Any(p => p.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+        !BuiltIn.Contains(name, StringComparer.OrdinalIgnoreCase) && !presets.Any(p => p.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
 
     public static string FreeName(string name, List<RulePreset> presets)
     {
@@ -54,12 +76,13 @@ public static class RuleCode
         bool PerAuthor = false, bool PerPose = false, string? Poses = null,
         bool PerBody = false, string? Bodies = null, bool Singles = false, string? SinglesFolder = null,
         bool Packs = false, string? PacksFolder = null, int PackSize = 0, bool PerJob = false, int PackEmotes = SortRule.DefaultPackEmotes, bool OnlyWords = false, List<string?>? Excluded = null,
-        bool? WordsLimit = null); // null: código de la 0.1.0.0, donde las palabras de una regla normal siempre limitaban
+        bool? WordsLimit = null, // null: código de la 0.1.0.0, donde las palabras de una regla normal siempre limitaban
+        List<string?>? Tags = null, List<string?>? ExcludedTags = null, bool OnlyTags = false);
 
     public static string Encode(RulePreset preset)
     {
         var shared = new Shared(preset.Name, preset.Rules.Select(r => (SharedRule?)new SharedRule(r.Kind.ToString(), [.. r.Words], r.Folder, r.FolderPerEmote, r.AdultOnly,
-            r.FolderPerAuthor, r.FolderPerPose, r.Poses, r.FolderPerBody, r.Bodies, r.SinglesApart, r.SinglesFolder, r.PacksApart, r.PacksFolder, r.PackSize, r.FolderPerJob, r.PackEmotes, r.OnlyWords, [.. r.Excluded], r.OnlyWords)).ToList());
+            r.FolderPerAuthor, r.FolderPerPose, r.Poses, r.FolderPerBody, r.Bodies, r.SinglesApart, r.SinglesFolder, r.PacksApart, r.PacksFolder, r.PackSize, r.FolderPerJob, r.PackEmotes, r.OnlyWords, [.. r.Excluded], r.OnlyWords, [.. r.Tags], [.. r.ExcludedTags], r.OnlyTags)).ToList());
         using var packed = new MemoryStream();
         using (var zip = new GZipStream(packed, CompressionLevel.SmallestSize)) zip.Write(JsonSerializer.SerializeToUtf8Bytes(shared));
         return Prefix + Convert.ToBase64String(packed.ToArray());
@@ -86,7 +109,7 @@ public static class RuleCode
                 if (rule is null || !Enum.TryParse<ModKind>(rule.Type, out var kind) || !Enum.IsDefined(kind)) return null;
                 preset.Rules.Add(new SortRule
                 {
-                    Kind = kind, Words = CleanWords(rule.Words), Excluded = CleanWords(rule.Excluded), Folder = ModPath.CleanFolder(Clean(rule.Folder, MaxFolder)),
+                    Kind = kind, Words = CleanWords(rule.Words), Excluded = CleanWords(rule.Excluded), Tags = CleanWords(rule.Tags), ExcludedTags = CleanWords(rule.ExcludedTags), OnlyTags = rule.OnlyTags, Folder = ModPath.CleanFolder(Clean(rule.Folder, MaxFolder)),
                     FolderPerEmote = rule.PerEmote && kind == ModKind.Emotes, AdultOnly = rule.Adult, OnlyWords = rule.WordsLimit ?? (rule.Adult ? rule.OnlyWords : rule.Words is { Count: > 0 }),
                     FolderPerAuthor = rule.PerAuthor, FolderPerPose = rule.PerPose && rule.Adult,
                     Poses = Clean(rule.Poses, FolderWords.MaxLength, lines: true),

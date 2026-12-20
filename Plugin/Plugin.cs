@@ -32,9 +32,9 @@ public sealed class Plugin : IDalamudPlugin
         var config = PluginInterface.GetPluginConfig() as Configuration
             ?? new Configuration { ThemeName = SharedTheme.Find(PluginInterface.ConfigFile.DirectoryName) };
         config.Migrate();
-        config.Rules ??= SortRule.Defaults();
+        config.Rules ??= []; // la primera vez no hay reglas
         config.ActivePreset = ActivePreset.Find(config.ActivePreset, config.Rules, config.RulePresets);
-        if (config.ActivePreset == ActivePreset.Default) config.Rules = SortRule.Defaults(); // puede haber mejorado con una actualización
+        config.Rules = ActivePreset.BuiltInRules(config.ActivePreset) ?? config.Rules; // el de ejemplo puede haber mejorado con una actualización
         void Save() => PluginInterface.SavePluginConfig(config);
         Theme.Current = ThemePresets.Get(config.ThemeName);
 

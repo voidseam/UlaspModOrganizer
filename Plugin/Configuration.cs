@@ -37,6 +37,7 @@ public sealed class Configuration : IPluginConfiguration
 
     // Palabras creadas para las reglas, para volver a elegirlas aunque ahora no se usen.
     public List<string> Words { get; set; } = [];
+    public List<string> Tags { get; set; } = [];
 
     // Juegos de reglas guardados con nombre, para cambiar entre ellos o compartirlos.
     public List<RulePreset> RulePresets { get; set; } = [];

@@ -20,7 +20,7 @@ public sealed partial class MainWindow
     private void DrawPresetBar()
     {
         var own = OwnPreset;
-        var name = own?.Name ?? ActivePreset.Default;
+        var name = own?.Name ?? config.ActivePreset ?? ActivePreset.None;
         var gap = ImGui.GetStyle().ItemSpacing.X;
 
         ImGui.AlignTextToFramePadding();
@@ -29,16 +29,16 @@ public sealed partial class MainWindow
         ImGui.SetNextItemWidth(Math.Min(260 * ImGuiHelpers.GlobalScale, ImGui.GetContentRegionAvail().X - 5 * (IconWidth + gap)));
         using (var combo = ImRaii.Combo("##presets", RulesChanged ? $"{name} *" : name))
             if (combo)
-                foreach (var other in config.RulePresets.Select(p => p.Name).Prepend(ActivePreset.Default).ToList())
+                foreach (var other in ActivePreset.BuiltIn.Concat(config.RulePresets.Select(p => p.Name)).ToList())
                     if (ImGui.Selectable(other, other == name) && other != name) AskSwitch(other);
         if (ImGui.IsItemHovered()) ImGui.SetTooltip("A preset is a set of rules. The one you choose here is the one in use.");
 
         ImGui.SameLine();
         if (IconButton(FontAwesomeIcon.Plus, "new", "New preset", "Saves the rules below as another preset and starts using it.")) AskPresetName(null);
         ImGui.SameLine();
-        if (IconButton(FontAwesomeIcon.Pen, "rename", "Rename", own is null ? "The default preset can't be renamed." : "Changes the name of this preset.", own is not null)) AskPresetName(own);
+        if (IconButton(FontAwesomeIcon.Pen, "rename", "Rename", own is null ? "This one comes with the plugin and can't be renamed." : "Changes the name of this preset.", own is not null)) AskPresetName(own);
         ImGui.SameLine();
-        if (IconButton(FontAwesomeIcon.Copy, "copy", "Copy to share", "Copies the rules below as a code, so others can import them.\nIt has nothing about your mods."))
+        if (IconButton(FontAwesomeIcon.Copy, "copy", "Copy to share", draft.Count == 0 ? "There are no rules to copy." : "Copies the rules below as a code, so others can import them.\nIt has nothing about your mods.", draft.Count > 0))
             Try("copy the preset", () =>
             {
                 ImGui.SetClipboardText(RuleCode.Encode(new RulePreset { Name = name, Rules = draft }));
@@ -47,16 +47,16 @@ public sealed partial class MainWindow
         ImGui.SameLine();
         if (IconButton(FontAwesomeIcon.FileImport, "import", "Import", "Adds a preset from a code you have copied.")) Import();
         ImGui.SameLine();
-        if (IconButton(FontAwesomeIcon.Trash, "delete", "Delete preset", own is null ? "The default preset can't be deleted." : $"Deletes \"{name}\" with all its rules.", own is not null))
+        if (IconButton(FontAwesomeIcon.Trash, "delete", "Delete preset", own is null ? "This one comes with the plugin and can't be deleted." : $"Deletes \"{name}\" with all its rules.", own is not null))
             Ask(new Question("Delete this preset?", "Delete", () => Try("delete the preset", () =>
             {
                 config.RulePresets.Remove(own!);
-                UsePreset(ActivePreset.Default);
-                Say($"Preset \"{name}\" deleted. Now using the default one.");
+                UsePreset(ActivePreset.None);
+                Say($"Preset \"{name}\" deleted. There are no rules in use now.");
             }),
             [
                 (Theme.Lilac, name),
-                (Theme.Text, "All its rules are deleted, and the default preset will be used. No mod moves."),
+                (Theme.Text, "All its rules are deleted, and no rules will be in use until you choose another preset. No mod moves."),
                 (Theme.Warn, "This can't be undone."),
             ]));
         DrawPresetName();
@@ -83,7 +83,7 @@ public sealed partial class MainWindow
     private void UsePreset(string name)
     {
         config.ActivePreset = name;
-        config.Rules = (OwnPreset?.Rules ?? SortRule.Defaults()).Select(r => r.Clone()).ToList();
+        config.Rules = (OwnPreset?.Rules ?? ActivePreset.BuiltInRules(name) ?? []).Select(r => r.Clone()).ToList();
         save();
         ResetRuleDraft();
         rescan = scanned; // la lista de Sort se vuelve a calcular con las reglas nuevas
@@ -91,7 +91,7 @@ public sealed partial class MainWindow
 
     private void SaveRules()
     {
-        // El que viene con el plugin no cambia: los cambios van a uno nuevo.
+        // Los que vienen con el plugin no cambian: los cambios van a uno nuevo.
         if (OwnPreset is not { } own)
         {
             AskPresetName(null);
@@ -100,7 +100,8 @@ public sealed partial class MainWindow
         Try("save the rules", () =>
         {
             own.Rules = draft.Select(r => r.Clone()).ToList();
-            config.Words = [.. KnownWords()];
+            config.Words = [.. KnownWords(false)];
+            config.Tags = [.. KnownWords(true)];
             UsePreset(own.Name);
             Say($"Changes saved in \"{own.Name}\".");
         });
@@ -109,7 +110,7 @@ public sealed partial class MainWindow
     private void AskPresetName(RulePreset? rename)
     {
         renamingPreset = rename;
-        presetName = rename?.Name ?? "";
+        presetName = rename?.Name ?? ActivePreset.FreeName("My rules", config.RulePresets);
         openPresetName = true;
     }
 
@@ -150,7 +151,8 @@ public sealed partial class MainWindow
     private void SaveNewPreset(string name) => Try("save the preset", () =>
     {
         config.RulePresets.Add(new RulePreset { Name = name, Rules = draft.Select(r => r.Clone()).ToList() });
-        config.Words = [.. KnownWords()];
+        config.Words = [.. KnownWords(false)];
+        config.Tags = [.. KnownWords(true)];
         UsePreset(name);
         Say($"Preset \"{name}\" saved and in use.");
     });
@@ -215,7 +217,9 @@ public sealed partial class MainWindow
             var what = rule.Kind == ModKind.Any ? "Any type" : Sorter.Label(rule.Kind);
             if (rule.AdultOnly) what += ", NSFW";
             if (rule.Words.Count > 0) what += $"{(rule.WordsAdd ? ", plus" : ", with")} {string.Join(" or ", rule.Words)}";
+            if (rule.Tags.Count > 0) what += $"{(rule.TagsAdd ? ", plus" : ", with")} tag {string.Join(" or ", rule.Tags)}";
             if (rule.Excluded.Count > 0) what += $", without {string.Join(" or ", rule.Excluded)}";
+            if (rule.ExcludedTags.Count > 0) what += $", without tag {string.Join(" or ", rule.ExcludedTags)}";
             ImGui.TextUnformatted($"{what}: {rule.Folder}");
         }
     }

@@ -30,8 +30,7 @@ public static class Sorter
         {
             var info = infos?.GetValueOrDefault(mod.Directory);
             var author = info?.Author.Trim() ?? "";
-            // Dónde buscan las palabras de las reglas. Etiquetas: las del autor y las que puso el jugador en Penumbra.
-            string[] texts = [mod.Name, author, .. info?.Tags ?? [], .. info?.OwnTags ?? []];
+            var texts = new ModText([mod.Name, author], [.. info?.Tags ?? [], .. info?.OwnTags ?? []]);
             AdultSign? sign = null;
             SortRule? rule;
             // Lo que ya está en una carpeta NSFW solo puede ir más adentro: otra regla no debe sacarlo y mezclarlo con los demás.
@@ -60,9 +59,10 @@ public static class Sorter
             var folder = folders.Resolve(rule.Folder);
             var target = folder;
             List<string> choices = [];
-            var byName = rule.Kind == ModKind.Any || rule.AddsByWord(texts);
+            var byName = rule.Kind == ModKind.Any || rule.AddsByWord(texts) || rule.AddsByTag(texts);
             var sure = byName || traits.Sure || (rule.AdultOnly && traits.Kinds.All(AnimationKinds.Contains));
-            var reason = byName ? $"Name, author or tags have \"{string.Join("\" or \"", rule.Words)}\"."
+            var reason = byName && rule.HasWord(texts) ? $"Name or author contains \"{string.Join("\" or \"", rule.Words)}\"."
+                : byName && rule.HasTag(texts) ? $"Has the tag \"{string.Join("\" or \"", rule.Tags)}\"."
                 : traits.Sure ? Describe(traits) : $"Changes several things: {Describe(traits)}.";
 
             if (!byName && traits.Detail is { } detail && rule.Kind == detail.Kind) (sure, reason) = (detail.Sure, detail.Reason);
@@ -156,7 +156,7 @@ public static class Sorter
             AdultSign? Sign(SortRule r)
             {
                 if (adults is null || adults.IsException(mod)) return null;
-                if (!r.OnlyWords && r.HasWord(texts)) return new AdultSign(true, "Has one of the words of your NSFW rule.");
+                if (r.MarksAdult(texts)) return new AdultSign(true, "Has one of the words or tags of your NSFW rule.");
                 var found = adults.Check(mod, folders.Resolve(r.Folder));
                 return found is not { Sure: true } && traits.AdultFile is { } file ? new AdultSign(true, $"One of its files is called \"{file}\".") : found;
             }

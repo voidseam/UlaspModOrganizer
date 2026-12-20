@@ -161,7 +161,7 @@ public class PresetAndAdultTests
     [InlineData("Yas dress", true)]
     [InlineData("Dress", false)]
     public void Any_of_the_words_is_enough(string name, bool matches) =>
-        Assert.Equal(matches, new SortRule { Words = ["rue", "yas"], Folder = "A" }.Matches([name], ModTraits.Unknown));
+        Assert.Equal(matches, new SortRule { Words = ["rue", "yas"], Folder = "A" }.Matches(new ModText([name], []), ModTraits.Unknown));
 
     private static Proposal? Dress(string name, string path, int pieces, string[] options, string description = "", bool singles = true, string? bodies = null)
     {
@@ -475,16 +475,19 @@ public class PresetAndAdultTests
         List<SortRule> mine = [new() { Kind = ModKind.Hair, Folder = "Pelo" }];
         List<RulePreset> presets = [new() { Name = "A", Rules = SortRule.Defaults() }, new() { Name = "B", Rules = [mine[0].Clone()] }];
         Assert.Equal("A", ActivePreset.Find("A", mine, presets));
-        Assert.Equal("Default", ActivePreset.Find("Default", mine, presets));
+        Assert.Equal("Sample preset", ActivePreset.Find("Default", mine, presets)); // como se llamaba antes
+        Assert.Equal("Sample preset", ActivePreset.Find("Sample preset", mine, presets));
+        Assert.Equal("No rules", ActivePreset.Find("No rules", [], presets));
+        Assert.Equal("No rules", ActivePreset.Find(null, [], [])); // la primera vez
         Assert.Equal("B", ActivePreset.Find(null, mine, presets));
-        Assert.Equal("Default", ActivePreset.Find(null, SortRule.Defaults(), []));
+        Assert.Equal("Sample preset", ActivePreset.Find(null, SortRule.Defaults(), []));
         Assert.Equal(2, presets.Count);
 
         mine[0].Folder = "Otra";
         presets.Add(new() { Name = "my RULES" });
         Assert.Equal("My rules (2)", ActivePreset.Find("Deleted", mine, presets));
         Assert.True(presets[^1].HasSameRules(mine));
-        Assert.False(ActivePreset.NameIsFree("default", presets));
+        Assert.False(ActivePreset.NameIsFree("sample PRESET", presets));
     }
 
     // Con otros saltos de línea, un preset compartido no sería igual al original.
@@ -517,7 +520,7 @@ public class PresetAndAdultTests
     public void Words_always_limit_a_rule_without_a_type()
     {
         foreach (var kind in new[] { ModKind.Any, ModKind.Other })
-            Assert.False(new SortRule { Kind = kind, Folder = "A", Words = ["rope"] }.Matches(["Dress"], ModTraits.Unknown));
+            Assert.False(new SortRule { Kind = kind, Folder = "A", Words = ["rope"] }.Matches(new ModText(["Dress"], []), ModTraits.Unknown));
     }
 
     [Fact]
@@ -535,25 +538,73 @@ public class PresetAndAdultTests
     }
 
     [Theory]
-    [InlineData("rope", "", "A")] // etiqueta del autor
-    [InlineData("", "Rope", "A")] // etiqueta del jugador
-    [InlineData("tightrope", "", null)] // solo desde el principio de una palabra
-    [InlineData("rope", "skip", null)] // excluir también mira las etiquetas
-    public void Words_are_also_found_in_tags(string tag, string own, string? folder)
+    [InlineData("Dress", "rope", "", "A")] // etiqueta del autor
+    [InlineData("Dress", "", "Rope", "A")] // etiqueta del jugador
+    [InlineData("Dress", "tightrope", "", null)] // solo desde el principio de una palabra
+    [InlineData("Dress", "rope", "skip", null)] // etiqueta excluida
+    [InlineData("Skip dress", "rope", "", "A")] // las etiquetas no se buscan en el nombre...
+    [InlineData("Rope dress", "", "", null)]
+    [InlineData("Dress", "word", "", null)] // ...ni las palabras en las etiquetas
+    [InlineData("Word dress", "", "", "B")]
+    public void Tags_and_words_are_looked_for_apart(string name, string tag, string own, string? folder)
     {
-        List<SortRule> rules = [new() { Folder = "A", Words = ["rope"], Excluded = ["skip"] }];
-        var mod = new ModEntry("d", "Dress", "Dress");
+        List<SortRule> rules = [new() { Folder = "A", Tags = ["rope"], ExcludedTags = ["skip"] }, new() { Folder = "B", Words = ["word"] }];
+        var mod = new ModEntry("d", name, name);
         var infos = new Dictionary<string, ModInfo> { ["d"] = new("Someone", "", [tag], [], [own]) };
         Assert.Equal(folder, Assert.Single(Sorter.Propose([mod], new Dictionary<string, ModTraits>(), rules, new FolderBook([]), infos)).Target);
     }
 
-    [Fact]
-    public void Tags_count_for_the_words_of_a_nsfw_rule()
+    [Theory]
+    [InlineData(false, false, "Dress", "", ModKind.Clothes, true)] // suman: no hace falta ninguna
+    [InlineData(false, false, "Bun", "t", ModKind.Hair, true)]
+    [InlineData(false, false, "W bun", "", ModKind.Hair, true)]
+    [InlineData(true, true, "W dress", "t", ModKind.Clothes, true)] // limitan las dos: hacen falta las dos
+    [InlineData(true, true, "W dress", "", ModKind.Clothes, false)]
+    [InlineData(true, true, "Dress", "t", ModKind.Clothes, false)]
+    [InlineData(true, false, "Dress", "t", ModKind.Hair, true)] // una limita el tipo y la otra suma
+    [InlineData(true, false, "Dress", "", ModKind.Clothes, false)]
+    public void Words_and_tags_each_add_or_limit(bool onlyWords, bool onlyTags, string name, string tag, ModKind kind, bool matches)
     {
-        List<SortRule> rules = [new() { Kind = ModKind.Emotes, AdultOnly = true, Folder = "Emotes/NSFW", Words = ["LK"] }];
+        var rule = new SortRule { Kind = ModKind.Clothes, Folder = "A", Words = ["w"], Tags = ["t"], OnlyWords = onlyWords, OnlyTags = onlyTags };
+        Assert.Equal(matches, rule.Matches(new ModText([name], [tag]), new ModTraits(kind, true, [kind], [])));
+
+        rule.ExcludedTags = ["z"];
+        var copy = rule.Clone();
+        Assert.True(copy.SameAs(rule));
+        Assert.True(RuleCode.Decode(RuleCode.Encode(new RulePreset { Name = "A", Rules = [rule] }))!.HasSameRules([rule]));
+        copy.ExcludedTags.Clear();
+        Assert.False(copy.SameAs(rule));
+    }
+
+    [Fact]
+    public void Tags_count_for_a_nsfw_rule()
+    {
+        List<SortRule> rules = [new() { Kind = ModKind.Emotes, AdultOnly = true, Folder = "Emotes/NSFW", Tags = ["LK"] }];
         List<ModEntry> mods = [new("d", "Dance", "Dance")];
         var infos = new Dictionary<string, ModInfo> { ["d"] = new("Someone", "", [], [], ["lk"]) };
         var proposal = Assert.Single(Sorter.Propose(mods, new Dictionary<string, ModTraits> { ["d"] = Emote }, rules, new FolderBook([]), infos, new AdultFinder(mods, infos)));
         Assert.True(proposal is { Nsfw: true, Target: "Emotes/NSFW" });
+    }
+
+    [Fact]
+    public void A_preset_named_like_a_built_in_one_is_kept_with_another_name()
+    {
+        List<SortRule> mine = [new() { Kind = ModKind.Hair, Folder = "Pelo" }];
+        List<RulePreset> presets = [new() { Name = "Sample preset", Rules = [mine[0].Clone()] }];
+        Assert.Equal("Sample preset (2)", ActivePreset.Find("Sample preset", mine, presets));
+        Assert.True(Assert.Single(presets) is { Name: "Sample preset (2)" } kept && kept.HasSameRules(mine));
+        Assert.Null(ActivePreset.BuiltInRules("Sample preset (2)"));
+        Assert.Empty(ActivePreset.BuiltInRules("No rules")!);
+        Assert.NotEmpty(ActivePreset.BuiltInRules("Sample preset")!);
+    }
+
+    [Fact]
+    public void Without_rules_every_mod_is_listed_and_the_player_chooses()
+    {
+        List<ModEntry> mods = [new("a", "Dress", "Dress"), new("b", "Dance", "Emotes/Dance"), new("c", "Odd", "Recent/Odd")];
+        var traits = new Dictionary<string, ModTraits> { ["a"] = new(ModKind.Clothes, true, [ModKind.Clothes], []), ["b"] = Emote };
+        var proposals = Sorter.Propose(mods, traits, [], new FolderBook(mods.Select(m => m.Path)), new Dictionary<string, ModInfo>(), new AdultFinder(mods, new Dictionary<string, ModInfo>()));
+        Assert.Equal(3, proposals.Count);
+        Assert.All(proposals, p => Assert.True(p is { Target: null, Sure: false }));
     }
 }
