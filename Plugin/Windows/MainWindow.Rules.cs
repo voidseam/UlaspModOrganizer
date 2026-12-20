@@ -98,13 +98,13 @@ public sealed partial class MainWindow
         var gap = ImGui.GetStyle().ItemSpacing.X;
         ImGui.TableSetupColumn("Order", ImGuiTableColumnFlags.WidthFixed, 3 * frame + 2 * gap);
         ImGui.TableSetupColumn("Type of mod", ImGuiTableColumnFlags.WidthStretch, 3);
-        ImGui.TableSetupColumn("Name or author has", ImGuiTableColumnFlags.WidthStretch, 3);
+        ImGui.TableSetupColumn("Name, author or tag", ImGuiTableColumnFlags.WidthStretch, 3);
         if (nsfw) ImGui.TableSetupColumn("NSFW", ImGuiTableColumnFlags.WidthFixed, Math.Max(frame, ImGui.CalcTextSize("NSFW").X));
         ImGui.TableSetupColumn("Folder", ImGuiTableColumnFlags.WidthStretch, 4);
         ImGui.TableSetupColumn("Subfolders", ImGuiTableColumnFlags.WidthStretch, 2);
         ImGui.TableSetupColumn("##remove", ImGuiTableColumnFlags.WidthFixed, IconWidth);
         string[] kind = nsfw ? ["NSFW"] : [];
-        Theme.TableHeaders(["Order", "Type of mod", "Name or author has", .. kind, "Folder", "Subfolders", "##remove"]);
+        Theme.TableHeaders(["Order", "Type of mod", "Name, author or tag", .. kind, "Folder", "Subfolders", "##remove"]);
 
         // Los cambios de orden se hacen al final: mover filas mientras se dibujan confundiría a ImGui.
         (int From, int To)? move = null;
@@ -432,6 +432,7 @@ public sealed partial class MainWindow
             }
         }
 
+        Colored(Theme.TextSoft, "Looks in the mod's name, author and tags (yours and the author's).");
         if (rule.AdultOnly || rule.Kind is not (ModKind.Any or ModKind.Other))
         {
             Colored(Theme.TextSoft, (rule.AdultOnly, rule.OnlyWords) switch

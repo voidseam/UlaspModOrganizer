@@ -1,6 +1,6 @@
 namespace UlaspModOrganizer.Sorting;
 
-// "Si el mod es de este tipo y/o su nombre o autor contiene alguna de estas palabras, va a esta carpeta." Gana la primera que coincide.
+// "Si el mod es de este tipo y/o su nombre, autor o etiquetas contienen alguna de estas palabras, va a esta carpeta." Gana la primera que coincide.
 [Serializable]
 public sealed class SortRule
 {
@@ -47,21 +47,22 @@ public sealed class SortRule
     [Newtonsoft.Json.JsonIgnore]
     public bool IsComplete => ModPath.CleanFolder(Folder).Length > 0 && (Kind != ModKind.Any || AdultOnly || Words.Count > 0);
 
+    // texts: dónde se buscan las palabras (nombre, autor y etiquetas del mod).
     // Si es una regla NSFW, falta comprobar eso aparte: no depende solo del nombre y el tipo.
-    public bool Matches(string modName, string author, ModTraits traits) =>
-        IsComplete && !Excludes(modName, author)
-        && (AddsByWord(modName, author)
-            || ((Words.Count == 0 || WordsAdd || HasWord(modName, author))
+    public bool Matches(IReadOnlyCollection<string> texts, ModTraits traits) =>
+        IsComplete && !Excludes(texts)
+        && (AddsByWord(texts)
+            || ((Words.Count == 0 || WordsAdd || HasWord(texts))
                 && (Kind is ModKind.Any or ModKind.Other || Kind == traits.Main || Kind == traits.Detail?.Kind)));
 
     // Entra por la palabra, sea del tipo que sea. En las NSFW la palabra solo dice que el mod es NSFW (ver Sorter).
-    public bool AddsByWord(string modName, string author) => !AdultOnly && WordsAdd && HasWord(modName, author);
+    public bool AddsByWord(IReadOnlyCollection<string> texts) => !AdultOnly && WordsAdd && HasWord(texts);
 
-    public bool HasWord(string modName, string author) => HasAny(Words, modName, author);
-    public bool Excludes(string modName, string author) => HasAny(Excluded, modName, author);
+    public bool HasWord(IReadOnlyCollection<string> texts) => HasAny(Words, texts);
+    public bool Excludes(IReadOnlyCollection<string> texts) => HasAny(Excluded, texts);
 
-    private static bool HasAny(List<string> words, string modName, string author) =>
-        words.Any(w => FolderWords.Contains(modName, w) || FolderWords.Contains(author, w));
+    private static bool HasAny(List<string> words, IReadOnlyCollection<string> texts) =>
+        words.Any(w => texts.Any(t => FolderWords.Contains(t, w)));
 
     public bool SameAs(SortRule other) => Words.SequenceEqual(other.Words) && Excluded.SequenceEqual(other.Excluded) && Values.Equals(other.Values);
 

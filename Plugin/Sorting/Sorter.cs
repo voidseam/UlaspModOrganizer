@@ -30,16 +30,18 @@ public static class Sorter
         {
             var info = infos?.GetValueOrDefault(mod.Directory);
             var author = info?.Author.Trim() ?? "";
+            // Dónde buscan las palabras de las reglas. Etiquetas: las del autor y las que puso el jugador en Penumbra.
+            string[] texts = [mod.Name, author, .. info?.Tags ?? [], .. info?.OwnTags ?? []];
             AdultSign? sign = null;
             SortRule? rule;
             // Lo que ya está en una carpeta NSFW solo puede ir más adentro: otra regla no debe sacarlo y mezclarlo con los demás.
             var home = rules.Where(r => r is { AdultOnly: true, IsComplete: true } && ModPath.IsInside(mod.Path, folders.Resolve(r.Folder))).ToList();
             // Salvo que el jugador haya dicho que no es NSFW o lo excluya con una palabra: entonces ahí no pinta nada.
-            var misplaced = home.Count > 0 && (adults?.IsException(mod) == true || home.All(r => r.Excludes(mod.Name, author)));
+            var misplaced = home.Count > 0 && (adults?.IsException(mod) == true || home.All(r => r.Excludes(texts)));
             if (misplaced) home = [];
             if (home.Count > 0)
             {
-                rule = adults is null ? null : home.Find(r => r.Matches(mod.Name, author, traits));
+                rule = adults is null ? null : home.Find(r => r.Matches(texts, traits));
                 if (rule is null) return null;
                 sign = new AdultSign(true, $"Already in {folders.Resolve(rule.Folder)}.");
             }
@@ -58,9 +60,9 @@ public static class Sorter
             var folder = folders.Resolve(rule.Folder);
             var target = folder;
             List<string> choices = [];
-            var byName = rule.Kind == ModKind.Any || rule.AddsByWord(mod.Name, author);
+            var byName = rule.Kind == ModKind.Any || rule.AddsByWord(texts);
             var sure = byName || traits.Sure || (rule.AdultOnly && traits.Kinds.All(AnimationKinds.Contains));
-            var reason = byName ? $"Name or author contains \"{string.Join("\" or \"", rule.Words)}\"."
+            var reason = byName ? $"Name, author or tags have \"{string.Join("\" or \"", rule.Words)}\"."
                 : traits.Sure ? Describe(traits) : $"Changes several things: {Describe(traits)}.";
 
             if (!byName && traits.Detail is { } detail && rule.Kind == detail.Kind) (sure, reason) = (detail.Sure, detail.Reason);
@@ -144,17 +146,17 @@ public static class Sorter
 
             bool Fits(SortRule r)
             {
-                if (!r.AdultOnly) return r.Matches(mod.Name, author, traits);
-                if (r.Matches(mod.Name, author, traits)) return (sign = Sign(r)) is not null;
+                if (!r.AdultOnly) return r.Matches(texts, traits);
+                if (r.Matches(texts, traits)) return (sign = Sign(r)) is not null;
                 // Las reglas NSFW de emotes también recogen otras animaciones, pero solo si está claro que son NSFW.
                 return r.Kind == ModKind.Emotes && traits.Main is { } main && main != ModKind.Weapons && AnimationKinds.Contains(main)
-                    && r.Matches(mod.Name, author, traits with { Main = ModKind.Emotes }) && (sign = Sign(r)) is { Sure: true };
+                    && r.Matches(texts, traits with { Main = ModKind.Emotes }) && (sign = Sign(r)) is { Sure: true };
             }
 
             AdultSign? Sign(SortRule r)
             {
                 if (adults is null || adults.IsException(mod)) return null;
-                if (!r.OnlyWords && r.HasWord(mod.Name, author)) return new AdultSign(true, "Has one of the words of your NSFW rule.");
+                if (!r.OnlyWords && r.HasWord(texts)) return new AdultSign(true, "Has one of the words of your NSFW rule.");
                 var found = adults.Check(mod, folders.Resolve(r.Folder));
                 return found is not { Sure: true } && traits.AdultFile is { } file ? new AdultSign(true, $"One of its files is called \"{file}\".") : found;
             }

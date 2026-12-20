@@ -161,7 +161,7 @@ public class PresetAndAdultTests
     [InlineData("Yas dress", true)]
     [InlineData("Dress", false)]
     public void Any_of_the_words_is_enough(string name, bool matches) =>
-        Assert.Equal(matches, new SortRule { Words = ["rue", "yas"], Folder = "A" }.Matches(name, "", ModTraits.Unknown));
+        Assert.Equal(matches, new SortRule { Words = ["rue", "yas"], Folder = "A" }.Matches([name], ModTraits.Unknown));
 
     private static Proposal? Dress(string name, string path, int pieces, string[] options, string description = "", bool singles = true, string? bodies = null)
     {
@@ -517,7 +517,7 @@ public class PresetAndAdultTests
     public void Words_always_limit_a_rule_without_a_type()
     {
         foreach (var kind in new[] { ModKind.Any, ModKind.Other })
-            Assert.False(new SortRule { Kind = kind, Folder = "A", Words = ["rope"] }.Matches("Dress", "", ModTraits.Unknown));
+            Assert.False(new SortRule { Kind = kind, Folder = "A", Words = ["rope"] }.Matches(["Dress"], ModTraits.Unknown));
     }
 
     [Fact]
@@ -532,5 +532,28 @@ public class PresetAndAdultTests
         Assert.Equal([true, false], old.Rules.Select(r => r.OnlyWords));
         var mine = new RulePreset { Name = "A", Rules = [new() { Kind = ModKind.Clothes, Folder = "A", Words = ["x"] }, new() { Kind = ModKind.Clothes, Folder = "B", Words = ["x"], OnlyWords = true }] };
         Assert.True(RuleCode.Decode(RuleCode.Encode(mine))!.HasSameRules(mine.Rules));
+    }
+
+    [Theory]
+    [InlineData("rope", "", "A")] // etiqueta del autor
+    [InlineData("", "Rope", "A")] // etiqueta del jugador
+    [InlineData("tightrope", "", null)] // solo desde el principio de una palabra
+    [InlineData("rope", "skip", null)] // excluir también mira las etiquetas
+    public void Words_are_also_found_in_tags(string tag, string own, string? folder)
+    {
+        List<SortRule> rules = [new() { Folder = "A", Words = ["rope"], Excluded = ["skip"] }];
+        var mod = new ModEntry("d", "Dress", "Dress");
+        var infos = new Dictionary<string, ModInfo> { ["d"] = new("Someone", "", [tag], [], [own]) };
+        Assert.Equal(folder, Assert.Single(Sorter.Propose([mod], new Dictionary<string, ModTraits>(), rules, new FolderBook([]), infos)).Target);
+    }
+
+    [Fact]
+    public void Tags_count_for_the_words_of_a_nsfw_rule()
+    {
+        List<SortRule> rules = [new() { Kind = ModKind.Emotes, AdultOnly = true, Folder = "Emotes/NSFW", Words = ["LK"] }];
+        List<ModEntry> mods = [new("d", "Dance", "Dance")];
+        var infos = new Dictionary<string, ModInfo> { ["d"] = new("Someone", "", [], [], ["lk"]) };
+        var proposal = Assert.Single(Sorter.Propose(mods, new Dictionary<string, ModTraits> { ["d"] = Emote }, rules, new FolderBook([]), infos, new AdultFinder(mods, infos)));
+        Assert.True(proposal is { Nsfw: true, Target: "Emotes/NSFW" });
     }
 }
